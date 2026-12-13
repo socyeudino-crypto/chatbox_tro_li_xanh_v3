@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trợ lý Xanh v3 — Chatbox & AI Phân Loại Rác</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: #e9f4ec;
+      color: #13281c;
+      font-size: 16px;
+    }
+    .app {
+      max-width: 840px;
+      margin: 0 auto;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      box-shadow: 0 0 28px rgba(0, 0, 0, 0.07);
+    }
+    .header {
+      background: linear-gradient(135deg, #15803d, #16a34a);
+      color: #ffffff;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+    }
+    .header p {
+      margin: 4px 0 0;
+      font-size: 0.9rem;
+      opacity: 0.94;
+    }
+    .btn {
+      background: #16a34a;
+      color: #ffffff;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: #15803d; }
+    .btn-light {
+      background: #ffffff;
+      color: #15803d;
+    }
+    .btn-light:hover { background: #dcfce7; }
+
+    /* Khu vực Camera & Thanh % (hiện sẵn để trực quan như v2) */
+    .cam-section {
+      padding: 16px 20px;
+      background: #f6fbf7;
+      border-bottom: 1px solid #d7eedc;
+    }
+    .cam-grid {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 640px) {
+      .cam-grid { grid-template-columns: 1fr; }
+    }
+    #webcam-box {
+      width: 220px;
+      height: 220px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #111827;
+      color: #d1d5db;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 10px;
+      font-size: 0.9rem;
+    }
+    #webcam-box canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .status-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .badge-ok {
+      display: inline-block;
+      background: #dcfce7;
+      color: #166534;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.98rem;
+    }
+    .badge-unknown {
+      display: inline-block;
+      background: #f1f5f9;
+      color: #475569;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.98rem;
+    }
+    .prob-list {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .prob-row {
+      display: grid;
+      grid-template-columns: 135px 1fr 46px;
+      gap: 8px;
+      align-items: center;
+      font-size: 0.88rem;
+    }
+    .prob-label {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 600;
+      color: #1f2937;
+    }
+    .prob-track {
+      height: 10px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .prob-fill {
+      height: 100%;
+      width: 0%;
+      background: #22c55e;
+      border-radius: 999px;
+      transition: width 0.12s ease;
+    }
+    .prob-fill.top {
+      background: #15803d;
+    }
+    .prob-val {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: #334155;
+      font-weight: 600;
+    }
+
+    /* Khu vực Chatbox */
+    .chat-area {
+      flex: 1;
+      padding: 18px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: #fbfdfb;
+      min-height: 280px;
+    }
+    .msg {
+      max-width: 84%;
+      padding: 12px 15px;
+      border-radius: 14px;
+      line-height: 1.5;
+      font-size: 0.98rem;
+    }
+    .bot {
+      align-self: flex-start;
+      background: #e7f5ec;
+      color: #12291b;
+      border-bottom-left-radius: 4px;
+    }
+    .user {
+      align-self: flex-end;
+      background: #15803d;
+      color: #ffffff;
+      border-bottom-right-radius: 4px;
+    }
+    .chips {
+      padding: 10px 20px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: #ffffff;
+      border-top: 1px solid #e5e7eb;
+    }
+    .chip {
+      background: #f0fdf4;
+      color: #15803d;
+      border: 1px solid #bbf7d0;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .chip:hover { background: #dcfce7; }
+    .input-bar {
+      padding: 12px 20px 18px;
+      display: flex;
+      gap: 10px;
+      background: #ffffff;
+    }
+    .input-bar input {
+      flex: 1;
+      padding: 12px 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 1rem;
+      outline: none;
+    }
+    .input-bar input:focus { border-color: #16a34a; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div>
+        <h1>Trợ lý Xanh v3</h1>
+        <p>Chatbox hỏi - đáp &amp; Camera phân loại rác AI</p>
+      </div>
+      <button class="btn btn-light" id="cam-toggle-btn" onclick="toggleCamera()">Bật Camera</button>
+    </div>
+
+    <!-- KHUNG CAMERA + CÁC THANH TỶ LỆ % TỪNG NHÓM RÁC -->
+    <div class="cam-section">
+      <div class="cam-grid">
+        <div id="webcam-box">Bấm "Bật Camera" ở góc trên để quét rác</div>
+        <div>
+          <div class="status-top">
+            <span id="detect-badge" class="badge-unknown">Ngoài phạm vi</span>
+            <button class="btn" id="ask-item-btn" style="display:none; padding: 7px 12px; font-size: 0.88rem;" onclick="askCurrentItem()">
+              Hỏi cách xử lý nhóm này
+            </button>
+          </div>
+          <div id="detect-desc" style="font-size: 0.92rem; color: #374151;">
+            Khi camera bật, các thanh tỷ lệ % từng nhóm rác sẽ hiển thị tại đây.
+          </div>
+          <div class="prob-list" id="prob-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KHUNG CHATBOX -->
+    <div class="chat-area" id="chat-area">
+      <div class="msg bot">
+        Chào cậu! <b>Trợ lý Xanh v3</b> đã sẵn sàng hỗ trợ phân loại rác.<br>
+        Cậu có thể hỏi về <b>rác điện tử</b>, <b>pin cũ</b>, <b>vỏ hộp sữa</b>, <b>rác hữu cơ</b>, <b>rác tái chế</b>, <b>rác khó phân hủy</b> hoặc bật <b>Camera</b> phía trên để xem tỷ lệ % từng nhóm trực tiếp.
+      </div>
+    </div>
+
+    <!-- NÚT CÂU HỎI NHANH -->
+    <div class="chips">
+      <button class="chip" onclick="quickAsk('Rác điện tử xử lý sao?')">Rác điện tử</button>
+      <button class="chip" onclick="quickAsk('Vỏ hộp sữa thuộc rác gì và xử lý sao?')">Vỏ hộp sữa</button>
+      <button class="chip" onclick="quickAsk('Rác hữu cơ xử lý thế nào?')">Rác hữu cơ</button>
+      <button class="chip" onclick="quickAsk('Rác tái chế gồm những gì?')">Rác tái chế</button>
+      <button class="chip" onclick="quickAsk('Rác khó phân hủy xử lý sao?')">Rác khó phân hủy</button>
+      <button class="chip" onclick="quickAsk('Pin cũ bỏ ở đâu?')">Pin cũ</button>
+    </div>
+
+    <!-- Ô NHẬP CHAT -->
+    <div class="input-bar">
+      <input id="msg-input" type="text" placeholder="Nhập câu hỏi về phân loại rác..." onkeydown="if(event.key==='Enter') sendMsg()" />
+      <button class="btn" onclick="sendMsg()">Gửi</button>
+    </div>
+  </div>
+
+  <script>
+    const MODEL_URL = "https://teachablemachine.withgoogle.com/models/G8flRJpEC/";
+    const THRESHOLD = 0.72;
+
+    let model, webcam, isCamRunning = false, latestLabel = "";
+
+    function buildProbBars(classNames) {
+      const list = document.getElementById("prob-list");
+      list.innerHTML = "";
+      classNames.forEach((name, idx) => {
+        const row = document.createElement("div");
+        row.className = "prob-row";
+        row.innerHTML = `
+          <div class="prob-label" title="${name}">${name}</div>
+          <div class="prob-track"><div class="prob-fill" id="bar-${idx}"></div></div>
+          <div class="prob-val" id="val-${idx}">0%</div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    async function toggleCamera() {
+      const btn = document.getElementById("cam-toggle-btn");
+      if (isCamRunning) {
+        isCamRunning = false;
+        if (webcam && webcam.stop) await webcam.stop();
+        document.getElementById("webcam-box").innerHTML = 'Camera đã tắt. Bấm "Bật Camera" để tiếp tục.';
+        btn.innerText = "Bật Camera";
+        return;
+      }
+
+      try {
+        btn.innerText = "Đang tải AI...";
+        if (!model) {
+          model = await tmImage.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+          buildProbBars(model.getClassLabels());
+        }
+        webcam = new tmImage.Webcam(220, 220, false);
+        await webcam.setup({ facingMode: "environment" });
+        await webcam.play();
+
+        const box = document.getElementById("webcam-box");
+        box.innerHTML = "";
+        box.appendChild(webcam.canvas);
+
+        isCamRunning = true;
+        btn.innerText = "Tắt Camera";
+        requestAnimationFrame(loop);
+      } catch (e) {
+        btn.innerText = "Bật Camera";
+        alert("Không mở được camera. Hãy kiểm tra quyền truy cập camera hoặc chạy qua liên kết HTTPS nhé!");
+        console.error(e);
+      }
+    }
+
+    async function loop() {
+      if (!isCamRunning) return;
+      webcam.update();
+      const preds = await model.predict(webcam.canvas);
+
+      let top = preds[0];
+      preds.forEach((p, idx) => {
+        if (p.probability > top.probability) top = p;
+        const pct = Math.round(p.probability * 100);
+        const bar = document.getElementById(`bar-${idx}`);
+        const val = document.getElementById(`val-${idx}`);
+        if (bar && val) {
+          bar.style.width = `${pct}%`;
+          val.innerText = `${pct}%`;
+        }
+      });
+
+      const topIdx = preds.indexOf(top);
+      preds.forEach((_, idx) => {
+        const bar = document.getElementById(`bar-${idx}`);
+        if (bar) bar.classList.toggle("top", idx === topIdx);
+      });
+
+      const label = top.className.trim();
+      const pct = Math.round(top.probability * 100);
+      const badge = document.getElementById("detect-badge");
+      const desc = document.getElementById("detect-desc");
+      const askBtn = document.getElementById("ask-item-btn");
+
+      if (label.toLowerCase() === "ngoài phạm vi" || top.probability < THRESHOLD) {
+        latestLabel = "";
+        badge.className = "badge-unknown";
+        badge.innerText = "Ngoài phạm vi";
+        desc.innerText = "Chưa nhận diện rõ nhóm rác (hoặc gặp tay, chân, nền trống, ảnh mờ).";
+        askBtn.style.display = "none";
+      } else {
+        latestLabel = label;
+        badge.className = "badge-ok";
+        badge.innerText = `${label} (${pct}%)`;
+        desc.innerText = `Đã nhận diện nhóm: ${label}. Bấm nút bên cạnh để xem hướng dẫn xử lý.`;
+        askBtn.style.display = "inline-block";
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    const KB = [
+      {
+        keys: ["rác điện tử", "điện tử", "dây sạc", "cáp sạc", "tai nghe", "chuột", "bo mạch", "linh kiện"],
+        reply: "<b>Rác điện tử</b> (pin cũ, dây sạc/tai nghe hỏng, bo mạch, thiết bị điện tử nhỏ...) cần tách riêng khỏi rác sinh hoạt thông thường. Giữ nguyên vẹn, không đập vỡ/đốt và mang tới điểm thu gom rác điện tử an toàn."
+      },
+      {
+        keys: ["pin", "pin cũ", "pin tiểu", "sạc dự phòng"],
+        reply: "<b>Pin cũ / sạc dự phòng hỏng</b> thuộc nhóm rác điện tử/nguy hại. Nên dán kín hai đầu cực pin trước khi bỏ vào hộp thu gom pin tại trường học, siêu thị hoặc điểm thu gom chuyên dụng."
+      },
+      {
+        keys: ["hộp sữa", "vỏ hộp sữa", "sữa tươi"],
+        reply: "<b>Vỏ hộp sữa</b> xếp vào nhóm <b>rác khó phân hủy</b> vì cấu tạo ép nhiều lớp (giấy, nhựa, nhôm) nên khó tự phân hủy và không xử lý như giấy thường. Trước khi bỏ, hãy <b>dốc ráo/tráng nhẹ và gấp dẹt</b> hộp cho gọn."
+      },
+      {
+        keys: ["hữu cơ", "thức ăn", "rau", "trái cây", "lá cây", "compost"],
+        reply: "<b>Rác hữu cơ</b> (thức ăn thừa, vỏ rau củ, trái cây, bã trà/cà phê, lá cây...) dễ phân hủy sinh học. Nên tách riêng để ủ phân compost hoặc bỏ vào thùng rác hữu cơ."
+      },
+      {
+        keys: ["tái chế", "chai nhựa", "lon", "giấy", "bìa carton"],
+        reply: "<b>Rác tái chế</b> (chai/lọ nhựa sạch, lon nhôm/kim loại, giấy báo, bìa carton khô...) nên làm sạch sơ, ép xẹp để tiết kiệm diện tích và gom riêng cho thu gom tái chế."
+      },
+      {
+        keys: ["khó phân hủy", "túi nilon", "hộp xốp", "ống hút", "nhựa dùng một lần"],
+        reply: "<b>Rác khó phân hủy</b> (vỏ hộp sữa nhiều lớp, túi nilon bẩn, hộp xốp, đồ nhựa dùng một lần...) khó phân hủy hoặc khó tái chế thông thường, cần bỏ đúng nơi quy định và hạn chế dùng nếu có thể."
+      },
+      {
+        keys: ["ngoài phạm vi", "không rõ", "tay", "chân", "mờ", "nền"],
+        reply: "Nhãn <b>Ngoài phạm vi</b> dùng khi camera gặp tay, chân, nền trống, ảnh mờ hoặc vật ngoài phạm vi huấn luyện để tránh đoán nhầm loại rác."
+      }
+    ];
+
+    function replyFor(text) {
+      const q = text.toLowerCase().trim();
+      for (const item of KB) {
+        if (item.keys.some(k => q.includes(k))) return item.reply;
+      }
+      return "Tớ có thể giải đáp về <b>rác điện tử</b>, <b>pin cũ</b>, <b>vỏ hộp sữa</b>, <b>rác hữu cơ</b>, <b>rác tái chế</b> và <b>rác khó phân hủy</b>. Cậu thử bấm nút gợi ý hoặc gõ rõ tên nhóm nhé!";
+    }
+
+    function addMsg(html, who) {
+      const area = document.getElementById("chat-area");
+      const div = document.createElement("div");
+      div.className = `msg ${who}`;
+      div.innerHTML = html;
+      area.appendChild(div);
+      area.scrollTop = area.scrollHeight;
+    }
+
+    function sendMsg() {
+      const inp = document.getElementById("msg-input");
+      const txt = inp.value.trim();
+      if (!txt) return;
+      addMsg(txt, "user");
+      inp.value = "";
+      addMsg(replyFor(txt), "bot");
+    }
+
+    function quickAsk(txt) {
+      addMsg(txt, "user");
+      addMsg(replyFor(txt), "bot");
+    }
+
+    function askCurrentItem() {
+      if (!latestLabel) return;
+      quickAsk(`Cách xử lý ${latestLabel}?`);
+    }
+  </script>
+</body>
+</html>
